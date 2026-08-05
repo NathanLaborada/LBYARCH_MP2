@@ -1,4 +1,4 @@
-*/ Choa, Bryan Erving & Laborada, Nathan S25D */
+/* Choa, Bryan Erving & Laborada, Nathan S25D */
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
