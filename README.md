@@ -1,5 +1,7 @@
-# Single-Precision Dot Product Kernel — C vs x86-64 Scalar SIMD (SSE) Assembly
+## Authors:
+Choa, Bryan Erving & Laborada, Nathan S25D
 
+# Single-Precision Dot Product Kernel — C vs x86-64 Scalar SIMD (SSE) Assembly
 Single-precision dot product using scalar SIMD (SSE) on XMM registers.
 Two implementations: C (intrinsics) and hand-written x86-64 assembly.
 
