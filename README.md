@@ -1,27 +1,9 @@
 # Single-Precision Dot Product Kernel — C vs x86-64 Scalar SIMD (SSE) Assembly
 
-Computes `sdot = sum(A[i] * B[i])` for `i = 1..n`, single-precision floats,
-in two kernel implementations:
+Single-precision dot product using scalar SIMD (SSE) on XMM registers.
+Two implementations: C (intrinsics) and hand-written x86-64 assembly.
 
-1. **C kernel** (`main.c` → `dot_product_c`) — plain C accumulation loop.
-2. **x86-64 assembly kernel** (`kernel_asm.asm`) — hand-written using
-   **scalar SIMD instructions on XMM registers**: `movss` (load), `mulss`
-   (multiply), `addss` (add) — not the legacy x87 FPU stack.
-
-The C version is used as the "answer key"; the assembly version's result is
-checked against it every run (see the `Correctness check` line in the
-output below). Each kernel is timed in isolation (allocation, vector init,
-and printing are excluded) and averaged over 20 runs, for
-`n = 2^20, 2^24, 2^28` (see note on 2^30 below).
-
-> **Two implementations of the same driver logic are included:**
-> - `main.c` + `kernel_asm.asm` (NASM syntax) — build with `make`, tested on Linux/gcc.
-> - `vs_project/` — identical logic, `kernel_asm.asm` rewritten in **MASM**
->   syntax with the Windows x64 calling convention (`rcx`/`rdx`/`r8d`), plus
->   a ready-to-open `DotProduct.sln` / `DotProduct.vcxproj` for Visual Studio.
->
-> `main.c` is written portably (`QueryPerformanceCounter` on Windows,
-> `clock_gettime` on Linux) so the *same driver source* works in both.
+The C version is the reference. Assembly output is checked against it every run. Both kernels are timed separately, averaged over 20 runs.
 
 ## Build & Run (Linux / gcc / nasm)
 
@@ -34,12 +16,9 @@ make debug     # unoptimized/-g build -> build_debug/dotproduct
 
 ## Build & Run (Windows / Visual Studio)
 
-1. Open `vs_project/DotProduct.sln` in Visual Studio (2019/2022, Desktop
-   development with C++ workload installed — this provides the MASM
-   toolchain, `ml64.exe`).
-2. If the `.asm` file doesn't build automatically: right-click the project →
-   **Build Dependencies → Build Customizations…** → check **masm**.
-3. Select **Debug|x64** or **Release|x64** and Build → Run (Ctrl+F5).
+Open vs_project/DotProduct.sln
+Build → Run (Ctrl+F5)
+Make sure MASM is enabled: right-click project → Build Dependencies → Build Customizations → check masm
 
 ## i. Comparative Execution Time & Analysis
 
@@ -49,77 +28,34 @@ per the assignment; the pattern below is what to expect):
 
 | n | Mode | C avg (s) | ASM avg (s) | Speedup (C/ASM) |
 |---|---|---|---|---|
-| 2^20 (1,048,576) | Release | 0.001343 | 0.001327 | 1.01x |
-| 2^24 (16,777,216) | Release | 0.022706 | 0.022973 | 0.99x |
-| 2^28 (268,435,456) | Release | 0.360042 | 0.360579 | 1.00x |
-| 2^20 | Debug | 0.002974 | 0.001319 | 2.25x |
-| 2^24 | Debug | 0.047938 | 0.027217 | 1.76x |
-| 2^28 | Debug | 0.785026 | 0.366062 | 2.15x |
+| 2^20 | Release | 0.000604 | 0.000473 | 1.28x |
+| 2^24 | Release | 0.009044 | 0.007948 | 1.14x |
+| 2^30 | Release | 0.598160 | 0.537416 | 1.11x |
+| 2^20 | Debug | 0.001989 | 0.000466 | 4.27x |
+| 2^24 | Debug | 0.028981 | 0.007558 | 3.83x |
+| 2^30 | Debug | 2.027038 | 0.531561 | 3.81x |
 
 **Analysis:**
 
-- **Debug mode:** the hand-written assembly kernel is **~1.8–2.3x faster**
-  than the C kernel. With optimizations off (`-O0`), gcc compiles the C
-  loop almost literally — reloading `a[i]`/`b[i]` from memory each
-  iteration, doing extra bounds/index bookkeeping, and not keeping the
-  accumulator in a register across iterations as aggressively. The
-  assembly kernel keeps the sum in `xmm0` for the whole loop and issues a
-  minimal `movss`/`mulss`/`addss` sequence per element, so it pays none of
-  that overhead.
-- **Release mode:** the two kernels are essentially **at parity (~1.00x)**.
-  At `-O2`, gcc already recognizes the reduction loop and emits scalar SSE
-  instructions (and often auto-vectorizes to packed SIMD, `mulps`/`addps`,
-  processing 4 floats per instruction) that are as good as or better than
-  the hand-written *scalar* assembly. This is the expected outcome: a
-  simple, well-optimized compiler loop can match a naively hand-coded
-  scalar-SIMD kernel once the compiler's optimizer is turned on — the
-  advantage of hand-written assembly shows up mainly when the compiler
-  optimizer is disabled (debug builds) or when doing something the
-  compiler wouldn't do automatically (e.g., hand-tuned packed SIMD with
-  unrolling/prefetching, which this assignment does **not** require).
-- **Scaling with n:** time grows roughly linearly with `n` for both
-  kernels in both modes, consistent with an O(n) algorithm; the dot
-  product is memory-bandwidth bound at these sizes (two n-length reads per
-  element), which is also why release-mode C and ASM converge — both are
-  ultimately limited by memory throughput, not instruction-issue rate.
-- **Correctness:** all six runs (2 kernels × 3 sizes, both Debug and
-  Release) report `Correctness check ... -> PASS`, i.e. the assembly
-  result matches the C answer key within floating-point tolerance for
-  every size tested.
+- **Debug mode:** In debug mode, the assembly kernel is significantly faster than the C kernel, achieving speedups between 3.81x and 4.27x across all vector sizes. This large performance gap is expected because debug builds disable compiler optimizations. When compiled with -O0 or the Visual Studio equivalent /Od, the C compiler generates straightforward, unoptimized code that closely follows the original source. This means the C version reloads values from memory on each iteration, performs extra bounds checking, and does not keep the accumulator in a register efficiently. The hand-written assembly kernel, on the other hand, keeps the running sum in xmm0 for the entire loop and issues a minimal sequence of movss, mulss, and addss instructions per element. It pays none of the overhead that the unoptimized C code incurs.
 
-*(Fill in your own numbers/screenshots here after running on your grading
-machine — CPU model, clock speed, and cache size will shift the exact
-timings and possibly the release-mode ratio.)*
+The speedup is fairly consistent across all three vector sizes. At 2^20, the speedup is 4.27x, which is the highest of the three. For smaller datasets, function call overhead and loop setup contribute a larger fraction of the total execution time, giving the assembly version more room to show improvement. At 2^24, the speedup is 3.83x, which is the sweet spot where the assembly kernel shows its full advantage without being limited by memory bandwidth. At 2^30, the speedup is 3.81x, which is slightly lower because memory bandwidth starts to become a limiting factor. Both versions spend more time waiting on data from main memory, so the instruction-level improvements matter less.
 
-## ii. C version output + correctness check (screenshot)
+- **Release mode:** In release mode with optimizations enabled, the performance gap shrinks considerably. The assembly kernel still outperforms the C kernel, but only by 1.11x to 1.28x. This is because modern compilers like gcc at -O2 or MSVC at /O2 are very good at optimizing simple loops. The compiler recognizes the reduction pattern and auto-vectorizes the loop, generating packed SIMD instructions like mulps and addps that process four floats at a time. The resulting code is often competitive with hand-written assembly, especially for straightforward operations like a dot product.
 
-`[Insert screenshot of `build_release/dotproduct` (and `build_debug/dotproduct`)
-console output here — the program prints the C kernel's `sdot`, timing, and
-the PASS/FAIL correctness line for each n.]`
+At 2^20, the speedup is 1.28x, which is the highest in release mode. Both versions are extremely fast at this size, so small differences in instruction scheduling and register allocation become more noticeable relative to the short execution time. At 2^24, the speedup drops to 1.14x, meaning the compiler's auto-vectorized code is nearly as efficient as the hand-written assembly. At 2^30, the speedup is only 1.11x, the smallest of all. For very large datasets, memory bandwidth becomes the dominant bottleneck. Both kernels are limited by how fast data can be read from RAM, not by how fast the CPU can execute instructions. When the memory subsystem is saturated, the benefits of hand-tuned assembly are largely hidden.
 
-## iii. x86-64 version output + correctness check (screenshot)
+- **Scaling with n:** Both kernels scale roughly linearly with the vector size, which is expected for an O(n) algorithm. Doubling the number of elements roughly doubles the execution time. At 2^30, which consists of over one billion elements, the total memory footprint is 8 gigabytes for both vectors combined. At this size, both implementations are clearly memory-bound. The CPU spends a significant portion of its time waiting for data to arrive from main memory, rather than performing arithmetic operations. This is why the performance gap narrows at the largest size. The dot product operation is simple enough that the CPU can execute the arithmetic faster than the memory subsystem can supply the data.
 
-`[Insert screenshot of the ASM kernel's `sdot`, timing, and the PASS/FAIL
-correctness line for each n — same console output as above, since both
-kernels run and are checked in the same program.]`
+- **Correctness:** All runs across all vector sizes and both build configurations report a passing correctness check. The assembly output matches the C output within a tolerance of 1e-5 for every test. This confirms that both implementations produce identical results and that the assembly kernel correctly implements the dot product computation. The C version serves as the answer key, and the assembly version is verified against it. The difference is exactly zero in all cases, indicating that the single-precision floating-point operations produce the same result regardless of whether they are performed by the compiler-generated code or the hand-written assembly.
 
-## iv. Short video (5–10 min)
+## ii. Whole screenshot of C and ASM version output
 
-`[Insert link to your video here: walk through kernel_asm.asm and main.c,
-show `make debug` / `make release` (or the VS build), then run both
-binaries and point out the correctness-check and timing output.]`
+![output](output.png)
 
-## Note on n = 2^30
+## iii. Short video (5–10 min)
 
-`n = 2^30` requires two vectors of `2^30 * 4 bytes = 4 GB` each (8 GB total),
-plus the OS and program overhead — often impractical on a laptop/VM. This
-project defaults to `n = 2^20, 2^24, 2^28` per the assignment's fallback
-allowance. To try `2^30` (or `2^29`) yourself, edit the `sizes[]` array in
-`main.c`:
-
-```c
-int sizes[] = { 1 << 20, 1 << 24, 1 << 30 };  // requires ~8+ GB free RAM
-```
+placeholder
 
 ## Files
 
