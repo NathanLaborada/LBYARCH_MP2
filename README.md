@@ -53,9 +53,9 @@ At 2^20, the speedup is 1.28x, which is the highest in release mode. Both versio
 
 ![output](output.png)
 
-## iii. Short video (5–10 min)
+## iii. Short video
 
-placeholder
+Here is the link: https://youtu.be/Fp267ezr5sQ
 
 ## Files
 
